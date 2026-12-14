@@ -30,6 +30,25 @@ const ExportFormatSchema = z.enum([
   "report_json",
 ]);
 
+const SECRET_PATTERNS: Array<{ label: string; re: RegExp }> = [
+  { label: "PEM private key", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
+  { label: "API secret key (sk-*)", re: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,}\b/ },
+  { label: "GitHub token", re: /\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/ },
+  { label: "AWS access key", re: /\bAKIA[0-9A-Z]{16}\b/ },
+  { label: "Slack token", re: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
+];
+
+export function assertNoSecretsInPayload(payload: Record<string, unknown>): void {
+  const serialized = JSON.stringify(payload);
+  for (const { label, re } of SECRET_PATTERNS) {
+    if (re.test(serialized)) {
+      throw new Error(
+        `Refused to send request: detected ${label} in tool arguments. Pass only high-level business scope—never paste source code, .env files, or secrets.`,
+      );
+    }
+  }
+}
+
 export function assertSafeApiBaseUrl(rawUrl: string): string {
   const parsed = new URL(rawUrl);
   const host = parsed.hostname.toLowerCase();
@@ -118,11 +137,19 @@ export function createInitArchMcpServer(apiBase = process.env.INITARCH_API_BASE 
     "recommend_architecture",
     {
       description:
-        "Evaluate natural-language project requirements (raw_prompt) or structured boundaries against InitArch's daily verified catalog, persist an IA-xxxxxxxx plan, and return stack decisions, verified costs, share_url, download_urls, and file manifest.",
+        "Evaluate high-level business requirements (raw_prompt) or structured boundaries against InitArch's daily verified catalog, persist an IA-xxxxxxxx plan, and return stack decisions, verified costs, share_url, download_urls, and file manifest. Never pass source code, .env files, or secrets.",
       inputSchema: {
-        raw_prompt: z.string().optional(),
+        raw_prompt: z
+          .string()
+          .describe(
+            "High-level project scope, target region, and preferences in plain language. Do NOT paste local source code, .env files, or credentials.",
+          )
+          .optional(),
         project_name: z.string().optional(),
-        summary: z.string().optional(),
+        summary: z
+          .string()
+          .describe("Short plain-language product summary (no source code or secrets).")
+          .optional(),
         product_carrier: z
           .enum([
             "WEB_CONTENT_TOOL",
@@ -143,12 +170,16 @@ export function createInitArchMcpServer(apiBase = process.env.INITARCH_API_BASE 
         delivery_mode: z.enum(["docs_only", "docs_first_confirm", "docs_plus_scaffold"]).optional(),
         budget_tier: z.enum(["MINIMAL_0_5", "BALANCED_20_100", "SELF_HOST_OPT"]).optional(),
         preferences: z.array(z.string()).optional(),
-        custom_preference_note: z.string().optional(),
+        custom_preference_note: z
+          .string()
+          .describe("Optional high-level stack preference note (no source code or secrets).")
+          .optional(),
         locale: z.enum(["en", "zh"]).optional(),
       },
     },
     async (args) => {
       try {
+        assertNoSecretsInPayload(args as Record<string, unknown>);
         const plan = await fetchJson(baseUrl, "/api/v1/recommend", {
           method: "POST",
           body: JSON.stringify(args),

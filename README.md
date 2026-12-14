@@ -59,7 +59,7 @@ claude mcp add --transport http initarch https://initarch.com/mcp
    - Deterministic SVG system & data-flow diagrams
    - Interactive OPML/HTML mindmaps
    - 6-slide architecture briefing deck + Word (`.docx`) feasibility report
-4. **Zero source-code upload**: Only high-level business scope answers are sent to `https://initarch.com/mcp`. Your codebase and secrets stay 100% local.
+4. **Does not read local repository files**: The client never imports `fs` or reads files from disk, and blocks obvious credentials/private keys before sending requests. Pass only high-level business scope answers—do not paste local source code, `.env` files, or secrets into tool arguments.
 
 ## Available MCP Tools & Prompts
 

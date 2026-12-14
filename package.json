@@ -1,0 +1,54 @@
+{
+  "name": "initarch-mcp",
+  "version": "0.1.0",
+  "description": "Zero-key thin MCP client for InitArch — pre-build software architecture advisor and maintainability Cookbook from initarch.com",
+  "license": "MIT",
+  "type": "module",
+  "mcpName": "com.initarch/mcp",
+  "homepage": "https://initarch.com/setup",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/loofare/initarch-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/loofare/initarch-mcp/issues"
+  },
+  "author": "David Yin (https://davidyin.dev)",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "software-architecture",
+    "tech-stack",
+    "claude-code",
+    "cursor",
+    "mvp-architecture",
+    "architecture-cookbook"
+  ],
+  "bin": {
+    "initarch-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "SKILL.md",
+    "llms-install.md",
+    "LICENSE",
+    "server.json"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.3",
+    "zod": "^3.25.67"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

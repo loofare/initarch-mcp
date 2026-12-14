@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.initarch/mcp",
+  "title": "InitArch",
+  "description": "Free pre-build software architecture advisor and ARCHITECTURE.md Cookbook MCP for AI coding tools.",
+  "version": "0.1.0",
+  "websiteUrl": "https://initarch.com/setup",
+  "icons": [
+    {
+      "src": "https://initarch.com/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/loofare/initarch-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://initarch.com/mcp"
+    }
+  ]
+}

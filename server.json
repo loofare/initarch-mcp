@@ -3,7 +3,7 @@
   "name": "com.initarch/mcp",
   "title": "InitArch",
   "description": "Free pre-build software architecture advisor and ARCHITECTURE.md Cookbook MCP for AI coding tools.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "websiteUrl": "https://initarch.com/setup",
   "icons": [
     {

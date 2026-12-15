@@ -1,6 +1,6 @@
 {
   "name": "initarch-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-key thin MCP client for InitArch — pre-build software architecture advisor and maintainability Cookbook from initarch.com",
   "license": "MIT",
   "type": "module",
@@ -41,6 +41,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node scripts/selftest.mjs",
     "start": "node dist/index.js"
   },
   "dependencies": {

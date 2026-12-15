@@ -5,6 +5,8 @@ Zero-key MCP server and thin client for [**InitArch**](https://initarch.com) —
 [![InitArch on Glama](https://glama.ai/mcp/servers/loofare/initarch-mcp/badges/score.svg)](https://glama.ai/mcp/servers/loofare/initarch-mcp)
 [![InitArch Remote Connector on Glama](https://glama.ai/mcp/connectors/com.initarch/mcp/badges/score.svg)](https://glama.ai/mcp/connectors/com.initarch/mcp)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-loofare-initarch-mcp-9d090d0f/badge.svg)](https://www.tensorblock.co/mcp/servers/github-loofare-initarch-mcp-9d090d0f)
+
 ## Connect in 10 Seconds (Zero Install, No API Key)
 
 ### Claude Code (1-line CLI)

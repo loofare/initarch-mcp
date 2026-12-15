@@ -1,6 +1,6 @@
 {
   "name": "initarch-mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Zero-key thin MCP client for InitArch — pre-build software architecture advisor and maintainability Cookbook from initarch.com",
   "license": "MIT",
   "type": "module",

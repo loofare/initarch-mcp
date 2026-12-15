@@ -1,4 +1,7 @@
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import {
@@ -162,8 +165,12 @@ const mockServer = http.createServer((req, res) => {
 await new Promise((resolve) => mockServer.listen(0, "127.0.0.1", resolve));
 const port = mockServer.address().port;
 
-// 4. Verify stdio MCP initialize, tools/list (annotations + inputSchema + outputSchema), prompts/list, AND all 6 tools/call against SDK outputSchema validation
-const child = spawn(process.execPath, ["dist/index.js"], {
+// 4. Verify stdio MCP initialize, tools/list (annotations + inputSchema + outputSchema), prompts/list, AND all 6 tools/call via a symlinked bin path (matching npx execution)
+const symlinkDir = fs.mkdtempSync(path.join(os.tmpdir(), "initarch-mcp-bin-"));
+const symlinkBin = path.join(symlinkDir, "initarch-mcp");
+fs.symlinkSync(path.resolve("dist/index.js"), symlinkBin);
+
+const child = spawn(process.execPath, [symlinkBin], {
   stdio: ["pipe", "pipe", "pipe"],
   env: { ...process.env, INITARCH_API_BASE: `http://127.0.0.1:${port}` },
 });
@@ -215,7 +222,7 @@ try {
     capabilities: {},
     clientInfo: { name: "selftest", version: "1.0.0" },
   });
-  assert.equal(initRes.result.serverInfo.version, "0.1.2");
+  assert.equal(initRes.result.serverInfo.version, "0.1.3");
 
   const listRes = await rpc(2, "tools/list");
   const tools = listRes.result.tools;
@@ -308,9 +315,10 @@ try {
   assert.ok(exportDocx.result.structuredContent.byte_length > 10);
 
   console.log(
-    `selftest PASS: v0.1.2, ${tools.length} tools (annotations + inputSchema + outputSchema + live SDK output validation), ${promptsRes.result.prompts.length} prompts, secret guard ok`,
+    `selftest PASS: v0.1.3 (symlinked bin ok), ${tools.length} tools (annotations + inputSchema + outputSchema + live SDK output validation), ${promptsRes.result.prompts.length} prompts, secret guard ok`,
   );
 } finally {
   child.kill();
   mockServer.close();
+  fs.rmSync(symlinkDir, { recursive: true, force: true });
 }

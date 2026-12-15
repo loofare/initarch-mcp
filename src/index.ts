@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
 const DEFAULT_API_BASE = "https://initarch.com";
 const REQUEST_TIMEOUT_MS = 15_000;
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 
 export const INITARCH_MCP_INSTRUCTIONS = [
   "InitArch is a live pre-build software architecture advisor and maintainability Cookbook middleware.",
@@ -790,11 +791,16 @@ export async function runStdioServer(): Promise<void> {
   await server.connect(transport);
 }
 
-const isMainModule =
-  typeof process.argv[1] === "string" &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+function isExecutedDirectly(): boolean {
+  if (typeof process.argv[1] !== "string") return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return import.meta.url === pathToFileURL(process.argv[1]).href;
+  }
+}
 
-if (isMainModule) {
+if (isExecutedDirectly()) {
   runStdioServer().catch((err) => {
     console.error("initarch-mcp fatal error:", err);
     process.exit(1);

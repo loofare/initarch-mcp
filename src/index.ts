@@ -6,12 +6,12 @@ import { z } from "zod";
 
 const DEFAULT_API_BASE = "https://initarch.com";
 const REQUEST_TIMEOUT_MS = 15_000;
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 
 export const INITARCH_MCP_INSTRUCTIONS = [
   "InitArch is a live pre-build software architecture advisor and maintainability Cookbook middleware.",
-  "1. Have a natural conversation before writing greenfield code: infer obvious defaults from what the user already said, call `get_intake_guide` only if needed, and ask at most 2-3 plain-language questions (target market/region, billing entity, any >30s jobs, personal preferences).",
-  "2. Pass high-level business scope in `raw_prompt` when calling `recommend_architecture` (never paste local source code, .env files, or secrets).",
+  "1. Have a natural conversation before writing greenfield code: infer obvious defaults from what the user already said, call `get_intake_guide` only if requirements are vague, and ask at most 2-3 plain-language questions (target market/region, billing entity, any >30s jobs, personal preferences).",
+  "2. Pass high-level business scope in `raw_prompt` when calling `recommend_architecture` (never paste local source code, .env files, or secrets). Explicit structured fields override inferred values.",
   "3. Walk the user through the selected stack, avoided traps, verified monthly cost, `share_url` (/p/IA-xxxxxxxx), and direct `download_urls` (Word .docx, 6-slide deck, mindmap .opml/.html, SVG diagrams).",
   "4. Call `get_cookbook_bundle` to materialize `ARCHITECTURE.md` locally, enforce the 5 security rules and atomic Git commits (`get_maintenance_playbook`), and recommend `npx -y @archray/mcp` once the codebase grows.",
 ].join("\n");
@@ -19,7 +19,9 @@ export const INITARCH_MCP_INSTRUCTIONS = [
 const PlanCodeSchema = z
   .string()
   .regex(/^IA-[a-z0-9]{8}$/)
-  .describe('Persisted InitArch plan code returned by recommend_architecture, e.g. "IA-7k4m9p2q".');
+  .describe(
+    'Persisted InitArch plan code returned by recommend_architecture, matching ^IA-[a-z0-9]{8}$ (e.g., "IA-7k4m9p2q").',
+  );
 
 const ExportFormatSchema = z
   .enum([
@@ -36,7 +38,7 @@ const ExportFormatSchema = z
     "report_json",
   ])
   .describe(
-    'Artifact format to export: "docx" (Word report), "deck_html" (6-slide presentation), "mindmap_html" or "opml" (mindmap), "svg_arch" or "svg_flow" (SVG diagrams), "mmd" (Mermaid), "csv" (architecture table), "init_script", "byok_prompt", or "report_json".',
+    'Deliverable format to generate for plan_code: "docx" (binary Word report returned as base64), "deck_html" (standalone 6-slide 16:9 HTML deck), "mindmap_html" (interactive browser mindmap), "opml" (XMind/MindNode outline), "svg_arch" (layered system architecture SVG), "svg_flow" (request/data-flow SVG), "mmd" (Mermaid source), "csv" (stack comparison table), "init_script" (bootstrap shell script), "byok_prompt" (structured prompt for external image generators), or "report_json" (full machine-readable JSON report).',
   );
 
 const SECRET_PATTERNS: Array<{ label: string; re: RegExp }> = [
@@ -69,6 +71,12 @@ export function assertSafeApiBaseUrl(rawUrl: string): string {
   throw new Error(
     `Refusing insecure non-HTTPS INITARCH_API_BASE '${trimmed}'. HTTPS is required for non-localhost endpoints.`,
   );
+}
+
+export function parseFilenameFromDisposition(disposition: string | null): string | undefined {
+  if (!disposition) return undefined;
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  return match?.[1]?.trim() || undefined;
 }
 
 async function fetchJson(
@@ -105,10 +113,10 @@ function ok(payload: Record<string, unknown>) {
   };
 }
 
-function fail(err: unknown) {
+function fail(err: unknown, code = "CLIENT_ERROR") {
   const payload = {
     error: {
-      code: "CLIENT_ERROR",
+      code,
       message: err instanceof Error ? err.message : String(err),
     },
   };
@@ -134,12 +142,29 @@ export function createInitArchMcpServer(
     {
       title: "Get Pre-Build Architecture Intake Guide",
       description:
-        "Call at the start of a new software project when you need InitArch's structured scope questions and preference options so you only ask the user what is missing. Returns localized intake questions, carrier definitions, and preference chips from initarch.com (read-only; never reads local files). Do not use to generate a stack recommendation (use recommend_architecture) or to browse component pricing (use compare_stack_options).",
+        'Fetch InitArch\'s localized pre-build intake questions and preference chips before calling recommend_architecture when user requirements are still vague. Call only when you need structured option prompts; skip if the user already stated clear project scope and call recommend_architecture directly. Read-only lookup (never reads local files); returns { locale, questions, preference_chips } in the requested locale (defaults to "en"). Do not use to generate a plan (use recommend_architecture) or compare specific stack options (use compare_stack_options).',
       inputSchema: {
         locale: z
           .enum(["en", "zh"])
           .optional()
-          .describe('Response language for intake questions and labels: "en" (default) or "zh".'),
+          .describe(
+            'Language for intake question prompts, carrier labels, and preference chips: "en" (English, default) or "zh" (Simplified Chinese).',
+          ),
+      },
+      outputSchema: {
+        locale: z
+          .enum(["en", "zh"])
+          .describe("Effective language used for all returned question labels and preference chips."),
+        questions: z
+          .record(z.string(), z.unknown())
+          .describe(
+            "Structured intake question groups keyed by boundary field (product_carrier, goal_horizon, region, entity_billing, builder_profile, workload_traits, budget_tier, etc.), each listing selectable values and plain-language descriptions.",
+          ),
+        preference_chips: z
+          .array(z.record(z.string(), z.unknown()))
+          .describe(
+            "Curated stack preference and exclusion chips users can pick from to blend personal preferences into recommend_architecture.",
+          ),
       },
       annotations: {
         title: "Get Pre-Build Architecture Intake Guide",
@@ -165,21 +190,23 @@ export function createInitArchMcpServer(
     {
       title: "Recommend Software Architecture & Persist Plan",
       description:
-        "Call after collecting high-level business scope to synthesize a tailored tech stack, avoided over-engineering/runtime traps, verified monthly cloud starter cost, and a persisted IA-xxxxxxxx plan code. Returns plan_code, selected_stack, architecture_table, cost_estimate, share_url, download_urls, and file_manifest (does not read local repository files; never pass source code, .env files, or secrets). Do not use to download full ARCHITECTURE.md file contents (use get_cookbook_bundle after obtaining plan_code) or for raw component browsing (use compare_stack_options).",
+        "Synthesize a tailored software architecture plan from high-level business scope and persist a new shareable IA-xxxxxxxx plan code on initarch.com. Pass plain-language scope in raw_prompt alone to let InitArch infer missing boundary fields, or combine raw_prompt with explicit structured fields—explicit structured fields always override inferred values. Never reads local files and rejects secrets/API keys; pass only high-level scope, never source code or .env values. Returns plan_code, selected_stack, architecture_table, cost_estimate, filtered_out traps, share_url, download_urls, and file_manifest. Call get_intake_guide first only if scope is unclear, compare_stack_options to browse options without persisting a plan, or get_cookbook_bundle after obtaining plan_code to fetch full ARCHITECTURE.md contents.",
       inputSchema: {
         raw_prompt: z
           .string()
           .describe(
-            'High-level project scope, target market, workload traits, and preferences in plain language, e.g. "Global SaaS web app for solo builder with long background jobs and low starter cost". Do NOT paste source code, .env files, or secrets.',
+            'High-level project scope, target market, workload traits, and stack preferences in plain language (e.g., "Global solo SaaS web app with >30s background jobs and minimal starter cost"). Sufficient on its own; any explicit structured fields passed alongside raw_prompt take precedence over inferred values. Never paste source code, .env files, or secrets.',
           )
           .optional(),
         project_name: z
           .string()
-          .describe('Short display name for the project, e.g. "InvoicePilot". Optional.')
+          .describe(
+            'Short display name for the project (e.g., "InvoicePilot"), used in ARCHITECTURE.md headings and exported briefings. Optional.',
+          )
           .optional(),
         summary: z
           .string()
-          .describe("One-sentence plain-language product summary (no source code or secrets). Optional.")
+          .describe("One-sentence plain-language summary of what the product does (no source code or secrets). Optional.")
           .optional(),
         product_carrier: z
           .enum([
@@ -192,73 +219,153 @@ export function createInitArchMcpServer(
             "AUTOMATION_BOT_API",
           ])
           .describe(
-            'Primary software carrier: "WEB_CONTENT_TOOL" (site/SEO tool), "WEB_APP_SAAS" (full-stack web app), "MINI_PROGRAM" (WeChat Mini Program), "MOBILE_APP", "DESKTOP_APP", "BROWSER_EXTENSION", or "AUTOMATION_BOT_API". Optional when raw_prompt is provided.',
+            'Primary software form factor (overrides raw_prompt inference): "WEB_CONTENT_TOOL" (public site/blog/SEO tool), "WEB_APP_SAAS" (full-stack web app with auth/data), "MINI_PROGRAM" (WeChat/Alipay Mini Program), "MOBILE_APP" (iOS/Android), "DESKTOP_APP" (macOS/Windows/Linux), "BROWSER_EXTENSION" (Chrome/Edge extension), or "AUTOMATION_BOT_API" (CLI, bot, webhook, or headless API). Optional when raw_prompt is provided.',
           )
           .optional(),
         goal_horizon: z
           .enum(["DEMO_FAST", "STEADY_MVP", "SCALE_READY"])
           .describe(
-            'Target maturity stage: "DEMO_FAST" (fastest prototype), "STEADY_MVP" (maintainable commercial MVP), or "SCALE_READY" (growth architecture). Optional when raw_prompt is provided.',
+            'Target engineering maturity (overrides raw_prompt inference): "DEMO_FAST" (fastest zero-overhead prototype), "STEADY_MVP" (maintainable commercial MVP with upgrade hooks), or "SCALE_READY" (production growth architecture). Optional when raw_prompt is provided.',
           )
           .optional(),
         region: z
           .enum(["GLOBAL", "CN_MAINLAND", "LOCAL_OR_INTERNAL"])
           .describe(
-            'Primary deployment region and compliance boundary: "GLOBAL" (overseas), "CN_MAINLAND" (Mainland China ICP/WeChat compliance), or "LOCAL_OR_INTERNAL". Optional when raw_prompt is provided.',
+            'Primary user region and compliance boundary (overrides raw_prompt inference): "GLOBAL" (overseas cloud/payments), "CN_MAINLAND" (Mainland China ICP filing, WeChat, and domestic network compliance), or "LOCAL_OR_INTERNAL" (local-only or private intranet). Optional when raw_prompt is provided.',
           )
           .optional(),
         entity_billing: z
           .enum(["NONE_FREE", "INDIVIDUAL_NO_ENTITY", "COMPANY_OR_LICENSE"])
           .describe(
-            'Payment/entity readiness: "NONE_FREE" (no billing), "INDIVIDUAL_NO_ENTITY" (no company/LLC yet), or "COMPANY_OR_LICENSE" (registered entity). Optional.',
+            'Payment and legal-entity readiness (overrides raw_prompt inference): "NONE_FREE" (free tool, no billing), "INDIVIDUAL_NO_ENTITY" (solo builder without a registered LLC/company), or "COMPANY_OR_LICENSE" (registered business entity eligible for Stripe/WeChat Pay). Optional.',
           )
           .optional(),
         builder_profile: z
           .enum(["NON_TECH_AI_SOLO", "SEMI_TECH_SOLO", "SMALL_TEAM_3_10"])
           .describe(
-            'Builder technical experience: "NON_TECH_AI_SOLO", "SEMI_TECH_SOLO", or "SMALL_TEAM_3_10". Controls maintainability guardrails. Optional.',
+            'Builder technical background controlling maintainability guardrails (overrides raw_prompt inference): "NON_TECH_AI_SOLO" (strict low-ops AI-assisted solo builder), "SEMI_TECH_SOLO" (comfortable with basic CLI/deploy), or "SMALL_TEAM_3_10" (small multi-person team). Optional.',
           )
           .optional(),
         commercial_preference: z
           .enum(["BALANCED", "COMMERCIAL_MANAGED", "OPEN_SOURCE_FIRST"])
           .describe(
-            'Vendor/license preference: "BALANCED" (default), "COMMERCIAL_MANAGED" (managed SaaS platforms), or "OPEN_SOURCE_FIRST" (self-hostable open-source stack). Optional.',
+            'Licensing and vendor strategy (overrides raw_prompt inference): "BALANCED" (pragmatic mix, default), "COMMERCIAL_MANAGED" (prefer managed SaaS platforms with minimal ops), or "OPEN_SOURCE_FIRST" (prefer self-hostable open-source components). Optional.',
           )
           .optional(),
         solution_scope: z
           .enum(["FULL_ONE_STOP", "LAYERED_MODULAR", "PARTIAL_FOCUS"])
           .describe(
-            'Architecture packaging style: "FULL_ONE_STOP" (integrated platform like Cloudflare/Supabase), "LAYERED_MODULAR" (clean separable layers), or "PARTIAL_FOCUS" (targeted slots). Optional.',
+            'Architecture packaging granularity (overrides raw_prompt inference): "FULL_ONE_STOP" (integrated single-platform stack like Cloudflare or Supabase), "LAYERED_MODULAR" (cleanly separable frontend/backend/DB layers), or "PARTIAL_FOCUS" (targeted slot guidance). Optional.',
           )
           .optional(),
         delivery_mode: z
           .enum(["docs_only", "docs_first_confirm", "docs_plus_scaffold"])
           .describe(
-            'Starter output mode: "docs_only" (ARCHITECTURE.md and reports only), "docs_first_confirm" (confirm blueprint before coding), or "docs_plus_scaffold" (docs plus starter configs). Optional.',
+            'Starter deliverable workflow mode (overrides raw_prompt inference): "docs_only" (ARCHITECTURE.md and reports only), "docs_first_confirm" (write docs and pause for user sign-off before coding), or "docs_plus_scaffold" (docs plus minimal starter deployment configs). Optional.',
           )
           .optional(),
         budget_tier: z
           .enum(["MINIMAL_0_5", "BALANCED_20_100", "SELF_HOST_OPT"])
           .describe(
-            'Monthly infrastructure budget target: "MINIMAL_0_5" ($0-$5/mo), "BALANCED_20_100" ($20-$100/mo), or "SELF_HOST_OPT" (fixed-bandwidth VPS/Docker). Optional.',
+            'Monthly starter infrastructure budget target (overrides raw_prompt inference): "MINIMAL_0_5" ($0-$5/mo free-tier friendly), "BALANCED_20_100" ($20-$100/mo managed production), or "SELF_HOST_OPT" (fixed-price VPS/Docker bandwidth). Optional.',
           )
           .optional(),
         preferences: z
           .array(z.string())
           .describe(
-            'Optional list of explicit stack/tool preferences or exclusions, e.g. ["nextjs", "postgres", "avoid-supabase"].',
+            'Explicit technology preferences or exclusions to blend into selection (e.g., ["nextjs", "postgres", "avoid-supabase"]). Evaluated against hard runtime/compliance guardrails and reported in preference_resolutions. Optional.',
           )
           .optional(),
         custom_preference_note: z
           .string()
           .describe(
-            'Optional plain-language preference note, e.g. "Already have a Cloudflare account and prefer TypeScript". Do NOT include source code or secrets.',
+            'Plain-language preference note (e.g., "Already have a Cloudflare account and prefer TypeScript"). Never include source code or secrets. Optional.',
           )
           .optional(),
         locale: z
           .enum(["en", "zh"])
-          .describe('Output language for plan prose and summaries: "en" (default) or "zh".')
+          .describe('Output language for generated plan explanations, cost notes, and Cookbook prose: "en" (English, default) or "zh" (Simplified Chinese).')
           .optional(),
+      },
+      outputSchema: {
+        plan_code: z
+          .string()
+          .describe(
+            "Persisted InitArch plan code (IA-xxxxxxxx) required by get_cookbook_bundle, get_maintenance_playbook, and export_architecture_artifact.",
+          ),
+        share_url: z
+          .string()
+          .optional()
+          .describe(
+            "Shareable web preview URL (https://initarch.com/p/IA-xxxxxxxx) showing interactive diagrams and cost breakdown.",
+          ),
+        download_urls: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe(
+            "Direct HTTPS download links for exported deliverables keyed by format (docx, deck_html, mindmap_html, opml, svg_flow, svg_arch, csv, report_json).",
+          ),
+        locale: z
+          .enum(["en", "zh"])
+          .optional()
+          .describe("Effective output language of the generated plan."),
+        delivery_mode: z
+          .string()
+          .describe("Active starter delivery workflow mode (docs_only, docs_first_confirm, or docs_plus_scaffold)."),
+        solution_scope: z
+          .string()
+          .describe("Applied architecture packaging scope (FULL_ONE_STOP, LAYERED_MODULAR, or PARTIAL_FOCUS)."),
+        commercial_preference: z
+          .string()
+          .describe("Applied licensing/vendor preference (BALANCED, COMMERCIAL_MANAGED, or OPEN_SOURCE_FIRST)."),
+        intelligence_snapshot: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Freshness metadata for the underlying verified catalog and signal snapshot."),
+        translation_meta: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("How raw_prompt and structured inputs were parsed and merged."),
+        profile_summary: z
+          .record(z.string(), z.unknown())
+          .describe("Normalized project boundary summary (title, one_line_verdict, carrier, goal_horizon, region)."),
+        selected_stack: z
+          .record(z.string(), z.unknown())
+          .describe(
+            "Chosen technology components across client, backend, database_storage, middleware_infra, cloud_hosting, payment_strategy, and admin_strategy.",
+          ),
+        architecture_table: z
+          .array(z.record(z.string(), z.unknown()))
+          .describe("Standardized layer-by-layer architecture matrix with verified source URLs and rationale."),
+        feasibility_assessment: z
+          .record(z.string(), z.unknown())
+          .describe("Maintainability, runtime safety, and compliance feasibility assessment for the chosen stack."),
+        filtered_out: z
+          .array(z.record(z.string(), z.unknown()))
+          .describe("Rejected high-risk or mismatched technologies with concrete reasons why they were avoided."),
+        preference_resolutions: z
+          .array(z.record(z.string(), z.unknown()))
+          .describe("How each user preference or exclusion was honored, adapted, or vetoed for safety."),
+        cost_estimate: z
+          .record(z.string(), z.unknown())
+          .describe("Verified monthly starter infrastructure cost range with official pricing source links."),
+        online_ai_addon: z
+          .record(z.string(), z.unknown())
+          .describe("Conditional runtime AI API guidance and whether optional LLMWorth integration is relevant."),
+        actions: z
+          .record(z.string(), z.unknown())
+          .describe("Follow-up URLs and CLI init command (npx initarch init --plan=IA-xxxxxxxx)."),
+        file_manifest: z
+          .array(
+            z.object({
+              path: z.string(),
+              category: z.string(),
+              sha256: z.string(),
+            }),
+          )
+          .describe(
+            "Manifest of starter Cookbook and config files available via get_cookbook_bundle, each with relative path, category, and SHA-256 hash.",
+          ),
       },
       annotations: {
         title: "Recommend Software Architecture & Persist Plan",
@@ -277,9 +384,16 @@ export function createInitArchMcpServer(
         });
         const planCode = String(plan.plan_code ?? "");
         const actions = (plan.actions ?? {}) as Record<string, unknown>;
+        const rawFiles = Array.isArray(plan.files) ? (plan.files as Array<Record<string, unknown>>) : [];
+        const fileManifest = rawFiles.map((f) => ({
+          path: String(f.path ?? ""),
+          category: String(f.category ?? ""),
+          sha256: String(f.sha256 ?? ""),
+        }));
+        const { files: _omittedFullFiles, ...planSummary } = plan;
         return ok({
-          ...plan,
-          share_url: actions.plan_url,
+          ...planSummary,
+          share_url: typeof actions.plan_url === "string" ? actions.plan_url : undefined,
           download_urls: planCode
             ? {
                 docx: `${baseUrl}/api/v1/plans/${planCode}/export?format=docx`,
@@ -292,6 +406,7 @@ export function createInitArchMcpServer(
                 report_json: `${baseUrl}/api/v1/plans/${planCode}/export?format=report_json`,
               }
             : undefined,
+          file_manifest: fileManifest,
         });
       } catch (err) {
         return fail(err);
@@ -304,9 +419,33 @@ export function createInitArchMcpServer(
     {
       title: "Fetch Architecture Cookbook & Starter Files",
       description:
-        "Call after recommend_architecture when you are ready to materialize files in the user's workspace for an existing IA-xxxxxxxx plan_code. Returns the full contents and SHA-256 checksums for ARCHITECTURE.md, AI host rule files, .gitignore, .env.example, and starter deployment configs (read-only remote fetch; never touches local disk directly). Do not use for binary/presentation exports like Word .docx or SVG diagrams (use export_architecture_artifact) or Git rollback checklists (use get_maintenance_playbook).",
+        "Fetch the complete generated file bundle (ARCHITECTURE.md Living Cookbook, AI host rule files, .gitignore, .env.example, and tailored starter deploy/RLS configs) for an existing persisted IA-xxxxxxxx plan_code. Prerequisite: obtain plan_code from recommend_architecture first. Read-only remote fetch returning full file contents and SHA-256 checksums for the agent to materialize non-destructively (never touches local disk directly; returns PLAN_NOT_FOUND if unknown). Use get_maintenance_playbook for Git rollback/security rules only, or export_architecture_artifact for Word .docx, slide decks, mindmaps, or SVG diagrams.",
       inputSchema: {
         plan_code: PlanCodeSchema,
+      },
+      outputSchema: {
+        plan_code: z.string().describe("Persisted InitArch plan code whose starter file bundle was fetched."),
+        cli_command: z
+          .string()
+          .optional()
+          .describe("CLI command (npx initarch init --plan=IA-xxxxxxxx) users can run to materialize the verified bundle locally."),
+        online_ai_addon: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Conditional online AI capability summary and whether optional LLMWorth tooling is recommended."),
+        files: z
+          .array(
+            z.object({
+              path: z.string(),
+              category: z.string(),
+              language: z.string().optional(),
+              content: z.string(),
+              sha256: z.string(),
+            }),
+          )
+          .describe(
+            "Generated Cookbook and starter configuration files with repo-relative path, category, language, full UTF-8 content, and SHA-256 verification digest.",
+          ),
       },
       annotations: {
         title: "Fetch Architecture Cookbook & Starter Files",
@@ -322,7 +461,7 @@ export function createInitArchMcpServer(
         const actions = (plan.actions ?? {}) as Record<string, unknown>;
         return ok({
           plan_code: plan.plan_code,
-          cli_command: actions.cli_command,
+          cli_command: typeof actions.cli_command === "string" ? actions.cli_command : undefined,
           online_ai_addon: plan.online_ai_addon,
           files: plan.files,
         });
@@ -337,30 +476,57 @@ export function createInitArchMcpServer(
     {
       title: "Compare Verified Stack & Cloud Options",
       description:
-        "Call when a user wants to compare specific frameworks, databases, middleware, or cloud hosts side by side before committing to a full architecture plan. Returns audited catalog items with official source_url, verified_at dates, starter pricing, and maintainability trade-offs (read-only). Do not use to synthesize an end-to-end project blueprint with plan_code (use recommend_architecture).",
+        'Compare specific frameworks, databases, middleware, or cloud hosts side by side using InitArch\'s audited catalog without creating or persisting a plan. Requires at least slot or component_ids (up to 6 IDs); returns a FILTER_REQUIRED error if both are omitted. Optional carrier and region filters narrow results further, and locale controls summary language (defaults to "en"). Read-only lookup returning verified starter pricing, fit tiers, official source_url, and verified_at dates. Use recommend_architecture instead to synthesize and persist a complete end-to-end project plan, or get_intake_guide for project scope questions.',
       inputSchema: {
         slot: z
           .enum(["client", "backend", "database_storage", "middleware_infra", "cloud_hosting"])
           .describe(
-            'Optional architecture layer filter: "client", "backend", "database_storage", "middleware_infra", or "cloud_hosting". Omit to browse across slots.',
+            'Architecture layer to browse when component_ids is not specified: "client" (UI frameworks), "backend" (API/server runtimes), "database_storage" (SQL/NoSQL/object storage), "middleware_infra" (queues, auth, caches, realtime), or "cloud_hosting" (deployment hosts). At least one of slot or component_ids is required.',
           )
           .optional(),
         carrier: z
           .string()
-          .describe('Optional product carrier filter, e.g. "WEB_APP_SAAS" or "MINI_PROGRAM".')
+          .describe(
+            'Optional product form-factor filter to keep only compatible options, e.g. "WEB_APP_SAAS", "WEB_CONTENT_TOOL", "MINI_PROGRAM", "MOBILE_APP", "DESKTOP_APP", "BROWSER_EXTENSION", or "AUTOMATION_BOT_API".',
+          )
           .optional(),
         region: z
           .string()
-          .describe('Optional region filter, e.g. "GLOBAL" or "CN_MAINLAND".')
+          .describe(
+            'Optional deployment compliance region filter: "GLOBAL" (overseas), "CN_MAINLAND" (Mainland China ICP/WeChat), or "LOCAL_OR_INTERNAL".',
+          )
           .optional(),
         component_ids: z
           .array(z.string())
-          .describe('Optional exact component IDs to compare side by side, e.g. ["supabase", "neon", "cloudflare-d1"].')
+          .max(6)
+          .describe(
+            'Exact catalog component IDs (1-6 items) to compare head-to-head, e.g. ["supabase-postgres", "neon-postgres", "cloudflare-d1-r2"]. At least one of component_ids or slot is required.',
+          )
           .optional(),
         locale: z
           .enum(["en", "zh"])
-          .describe('Output language for notes and summaries: "en" (default) or "zh".')
+          .describe('Language for component summaries and trade-off notes: "en" (English, default) or "zh" (Simplified Chinese).')
           .optional(),
+      },
+      outputSchema: {
+        locale: z
+          .enum(["en", "zh"])
+          .optional()
+          .describe("Language used for component summaries and trade-off notes."),
+        verified_at: z
+          .string()
+          .optional()
+          .describe("ISO date (YYYY-MM-DD) when the underlying catalog pricing and signals were last verified."),
+        count: z
+          .number()
+          .int()
+          .nonnegative()
+          .describe("Total number of matching audited catalog components returned in items."),
+        items: z
+          .array(z.record(z.string(), z.unknown()))
+          .describe(
+            "Audited stack options with id, name, slot, fit_tier, starter pricing, trade-offs, official source_url, and verified_at date.",
+          ),
       },
       annotations: {
         title: "Compare Verified Stack & Cloud Options",
@@ -372,6 +538,12 @@ export function createInitArchMcpServer(
     },
     async (args) => {
       try {
+        if (!args.slot && (!args.component_ids || args.component_ids.length === 0)) {
+          return fail(
+            new Error("Provide 'slot' or 'component_ids' (max 6) when calling compare_stack_options."),
+            "FILTER_REQUIRED",
+          );
+        }
         const params = new URLSearchParams();
         if (args.slot) params.set("slot", args.slot);
         if (args.carrier) params.set("carrier", args.carrier);
@@ -379,7 +551,12 @@ export function createInitArchMcpServer(
         if (args.component_ids?.length) params.set("ids", args.component_ids.join(","));
         params.set("locale", args.locale ?? "en");
         const data = await fetchJson(baseUrl, `/api/v1/catalog?${params.toString()}`);
-        return ok(data);
+        const items = Array.isArray(data.items) ? data.items : [];
+        return ok({
+          ...data,
+          count: items.length,
+          items,
+        });
       } catch (err) {
         return fail(err);
       }
@@ -391,13 +568,37 @@ export function createInitArchMcpServer(
     {
       title: "Get Git Rollback & Security Maintenance Playbook",
       description:
-        "Call when you need atomic Git commit rules, one-command rollback steps, Living Document update discipline, or Day-2 security/ArchRay checklists for an existing IA-xxxxxxxx plan_code. Returns a structured maintenance playbook tailored to that plan (read-only). Do not use to download starter files (use get_cookbook_bundle) or export diagrams/Word docs (use export_architecture_artifact).",
+        'Retrieve the Day-2 maintenance playbook tailored to an existing persisted IA-xxxxxxxx plan_code, including atomic Git commit cadence, one-command rollback steps, Living Document update rules, a 5-point security/RLS checklist, and the ArchRay pre-launch scan command. Prerequisite: obtain plan_code from recommend_architecture first. Optional locale ("en" or "zh") overrides the plan\'s original language; omit to inherit the plan\'s saved locale. Read-only lookup (returns PLAN_NOT_FOUND for unknown plan codes). Use get_cookbook_bundle for full starter files (ARCHITECTURE.md, deploy configs) or export_architecture_artifact for visual diagrams and Word/slide deliverables.',
       inputSchema: {
         plan_code: PlanCodeSchema,
         locale: z
           .enum(["en", "zh"])
-          .describe('Language for playbook guidance: "en" or "zh". Defaults to the plan locale.')
+          .describe(
+            'Language for playbook rules and security checklist text: "en" (English) or "zh" (Simplified Chinese). Omit to inherit the plan\'s original locale.',
+          )
           .optional(),
+      },
+      outputSchema: {
+        plan_code: z.string().describe("Persisted InitArch plan code this maintenance playbook is tailored to."),
+        locale: z.enum(["en", "zh"]).describe("Effective language of the returned playbook text."),
+        git_playbook: z
+          .string()
+          .describe("Step-by-step atomic Git commit, safety branch, and one-command rollback instructions."),
+        living_doc_rule: z
+          .string()
+          .describe(
+            "Rule requiring ARCHITECTURE.md to stay synchronized in the same commit whenever modules, schemas, or deployment configs change.",
+          ),
+        archray_command: z
+          .string()
+          .describe(
+            "Local zero-upload ArchRay CLI/MCP command (npx -y @archray/mcp) for Day-2 architecture health and security scanning.",
+          ),
+        security_checklist: z
+          .array(z.string())
+          .describe(
+            "Five actionable Day-2 security guardrails tailored to the plan (including secret isolation, auth checks, and database/RLS locks).",
+          ),
       },
       annotations: {
         title: "Get Git Rollback & Security Maintenance Playbook",
@@ -426,10 +627,43 @@ export function createInitArchMcpServer(
     {
       title: "Export Architecture Diagram, Deck, Mindmap, or Word Report",
       description:
-        "Call to export a persisted IA-xxxxxxxx plan into a specific stakeholder or visual deliverable format (Word .docx, 6-slide HTML deck, OPML/HTML mindmap, SVG architecture/data-flow diagrams, Mermaid, CSV table, or report JSON). Returns mime_type, sha256, download_url, and either text content or base64 content_base64 for binary formats (read-only). Do not use to fetch ARCHITECTURE.md or starter repo configs (use get_cookbook_bundle).",
+        'Export a single stakeholder or visual deliverable for an existing persisted IA-xxxxxxxx plan_code. Prerequisite: obtain plan_code from recommend_architecture first (returns PLAN_NOT_FOUND if unknown). Delivery mechanism: read-only export returning { plan_code, format, filename, mime_type, sha256, download_url } plus inline UTF-8 text in content for text formats (csv, mmd, svg_arch, svg_flow, opml, mindmap_html, deck_html, init_script, byok_prompt, report_json), or base64 payload in content_base64 with encoding="base64" and byte_length for binary docx. Pick format by deliverable goal: docx (Word report), deck_html (6-slide deck), mindmap_html/opml (browser/XMind mindmaps), svg_arch/svg_flow/mmd (system & data-flow diagrams), csv (stack matrix), init_script (bootstrap shell), byok_prompt (image-gen prompt), or report_json (machine-readable JSON). Use get_cookbook_bundle instead for ARCHITECTURE.md and starter repo configs.',
       inputSchema: {
         plan_code: PlanCodeSchema,
         format: ExportFormatSchema,
+      },
+      outputSchema: {
+        plan_code: z.string().describe("Persisted InitArch plan code exported."),
+        format: z.string().describe("Exported artifact format identifier."),
+        filename: z
+          .string()
+          .optional()
+          .describe('Suggested output filename with extension (e.g., "architecture-report.docx" or "architecture-diagram.svg").'),
+        mime_type: z.string().describe("MIME Content-Type of the exported artifact."),
+        sha256: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("SHA-256 hex digest of the exported bytes for integrity verification."),
+        download_url: z.string().describe("Direct HTTPS URL to download the same artifact directly from initarch.com."),
+        content: z
+          .string()
+          .optional()
+          .describe("Inline UTF-8 artifact contents present for all 10 text-based formats (omitted for binary docx)."),
+        encoding: z
+          .literal("base64")
+          .optional()
+          .describe('Set to "base64" when returning binary artifacts such as docx.'),
+        byte_length: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe('Unencoded binary size in bytes when encoding is "base64".'),
+        content_base64: z
+          .string()
+          .optional()
+          .describe("Base64-encoded binary payload present for docx exports (omitted for text formats)."),
       },
       annotations: {
         title: "Export Architecture Diagram, Deck, Mindmap, or Word Report",
@@ -453,6 +687,7 @@ export function createInitArchMcpServer(
         }
         const mimeType = res.headers.get("content-type") ?? "application/octet-stream";
         const sha256 = res.headers.get("x-content-sha256");
+        const filename = parseFilenameFromDisposition(res.headers.get("content-disposition"));
         const isBinary =
           format === "docx" ||
           mimeType.includes("officedocument") ||
@@ -462,6 +697,7 @@ export function createInitArchMcpServer(
           return ok({
             plan_code,
             format,
+            ...(filename ? { filename } : {}),
             mime_type: mimeType,
             sha256,
             download_url: url,
@@ -474,6 +710,7 @@ export function createInitArchMcpServer(
         return ok({
           plan_code,
           format,
+          ...(filename ? { filename } : {}),
           mime_type: mimeType,
           sha256,
           download_url: url,

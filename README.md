@@ -2,6 +2,9 @@
 
 Zero-key MCP server and thin client for [**InitArch**](https://initarch.com) — the pre-build software architecture advisor and maintainability Cookbook (`ARCHITECTURE.md`) for AI-assisted builders using Claude Code, Cursor, WorkBuddy, Codex, Windsurf, Trae, and Antigravity.
 
+[![InitArch on Glama](https://glama.ai/mcp/servers/loofare/initarch-mcp/badges/score.svg)](https://glama.ai/mcp/servers/loofare/initarch-mcp)
+[![InitArch Remote Connector on Glama](https://glama.ai/mcp/connectors/com.initarch/mcp/badges/score.svg)](https://glama.ai/mcp/connectors/com.initarch/mcp)
+
 ## Connect in 10 Seconds (Zero Install, No API Key)
 
 ### Claude Code (1-line CLI)
@@ -85,6 +88,13 @@ node dist/index.js
 ```
 
 Point any stdio MCP client to `node /path/to/initarch-mcp/dist/index.js`. Set `INITARCH_API_BASE` only if testing a custom HTTPS endpoint (defaults to `https://initarch.com`).
+
+## Try Online & Inspect on Glama
+
+You can inspect all 6 InitArch tools, view the live quality score, and test the server online using [MCP Inspector](https://glama.ai/mcp/inspector) via our Glama listings:
+
+- **Glama Remote Connector**: [glama.ai/mcp/connectors/com.initarch/mcp](https://glama.ai/mcp/connectors/com.initarch/mcp)
+- **Glama Server Listing**: [glama.ai/mcp/servers/loofare/initarch-mcp](https://glama.ai/mcp/servers/loofare/initarch-mcp)
 
 ## Ecosystem & Documentation
 

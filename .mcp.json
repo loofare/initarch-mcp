@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "initarch": {
+      "type": "http",
+      "url": "https://initarch.com/mcp"
+    }
+  }
+}

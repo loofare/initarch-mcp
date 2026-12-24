@@ -1,0 +1,23 @@
+{
+  "name": "initarch-skills",
+  "description": "Official InitArch pre-build software architecture advisor and living ARCHITECTURE.md Cookbook skill for AI coding agents.",
+  "owner": {
+    "name": "InitArch",
+    "url": "https://initarch.com"
+  },
+  "plugins": [
+    {
+      "name": "initarch",
+      "source": "./skills/initarch",
+      "description": "Pre-build software architecture advisor and Living Cookbook workflow for solo founders, indie developers, and small teams. Use before writing greenfield code to clarify business boundaries naturally, call InitArch MCP with raw_prompt, materialize ARCHITECTURE.md, and present shareable previews and downloadable deliverables.",
+      "version": "0.1.3",
+      "author": {
+        "name": "David Yin"
+      },
+      "homepage": "https://initarch.com/setup",
+      "repository": "https://github.com/loofare/initarch-mcp",
+      "license": "MIT",
+      "category": "architecture"
+    }
+  ]
+}

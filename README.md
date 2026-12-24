@@ -1,6 +1,8 @@
 # initarch-mcp
 
-Zero-key MCP server and thin client for [**InitArch**](https://initarch.com) — the pre-build software architecture advisor and maintainability Cookbook (`ARCHITECTURE.md`) for AI-assisted builders using Claude Code, Cursor, WorkBuddy, Codex, Windsurf, Trae, and Antigravity.
+**Zero-key software architecture advisor MCP server and living `ARCHITECTURE.md` Cookbook thin client for AI coding agents (Claude Code, Cursor, Codex, Windsurf, Trae, Antigravity).**
+
+Built for [**InitArch**](https://initarch.com), `initarch-mcp` helps solo founders, indie developers, and small engineering teams choose a maintainable tech stack—backed by daily verified framework versions, official starter cloud/database pricing (Cloudflare, Vercel, Railway, Supabase, Neon), mandatory all-table Supabase RLS locks, and atomic Git rollback guardrails—before writing line one of code. **Zero API keys required and zero local repository file reads.**
 
 [![InitArch on Glama](https://glama.ai/mcp/servers/loofare/initarch-mcp/badges/score.svg)](https://glama.ai/mcp/servers/loofare/initarch-mcp)
 [![InitArch Remote Connector on Glama](https://glama.ai/mcp/connectors/com.initarch/mcp/badges/score.svg)](https://glama.ai/mcp/connectors/com.initarch/mcp)
@@ -99,9 +101,18 @@ You can inspect all 6 InitArch tools, view the live quality score, and test the 
 ## Ecosystem & Documentation
 
 - **Website & Quickstart**: [https://initarch.com/setup](https://initarch.com/setup)
-- **Guides**: [Claude Code MCP Setup](https://initarch.com/guides/claude-code-mcp-architecture) · [MVP Architecture Blueprint](https://initarch.com/guides/mvp-architecture-blueprint) · [SaaS Tech Stack Comparison](https://initarch.com/guides/saas-tech-stack-comparison)
-- **Discovery Manifests**: [`/.well-known/mcp/server-card.json`](https://initarch.com/.well-known/mcp/server-card.json) · [`/llms-install.md`](https://initarch.com/llms-install.md) · [`/llms.txt`](https://initarch.com/llms.txt)
-- **Operated by [David Yin](https://davidyin.dev)**: Day 0 [InitArch](https://initarch.com) → Day 1 [LLMWorth](https://llmworth.com) (optional live AI model pricing) → Day 2 [ArchRay](https://archray.dev) (local zero-upload architecture & secret scan).
+- **Guides**: [Claude Code MCP Setup](https://initarch.com/guides/claude-code-mcp-architecture) · [Supabase vs Neon](https://initarch.com/guides/supabase-vs-neon) · [Vercel vs Railway](https://initarch.com/guides/vercel-vs-railway) · [Clerk vs Better Auth](https://initarch.com/guides/clerk-vs-better-auth)
+- **Discovery Manifests**: [`/.well-known/mcp/server-card.json`](https://initarch.com/.well-known/mcp/server-card.json) · [`/.well-known/agent-skills/index.json`](https://initarch.com/.well-known/agent-skills/index.json) · [`/llms-install.md`](https://initarch.com/llms-install.md) · [`/llms.txt`](https://initarch.com/llms.txt)
+- **Operated by [David Yin](https://davidyin.dev)**: Day 0 [InitArch](https://initarch.com) → Day 1 [LLMWorth](https://llmworth.com) (optional live AI model pricing) → Day 2 [ArchRay](https://archray.dev) (Day-2 pre-ship zero-source-upload PR security gate blocking exposed Supabase RLS, leaked secrets, poisoned MCP/Skills, and reachable CVEs: `npx -y @archray/cli check --fail-on p0 --format sarif`).
+
+## Changelog
+
+See [CHANGELOG.md](./CHANGELOG.md) for full release history.
+
+- **v0.1.3 (2026-12-15)**: Resolved symlink `realpath` for `npx initarch-mcp` bin execution; synced Official MCP Registry (`com.initarch/mcp@0.1.3`) and npm `initarch-mcp@0.1.3`; bumped `zod` to `^4.6.7` (0 vulnerabilities).
+- **v0.1.2 (2026-12-15)**: Added full `outputSchema` on all 6 tools and TDQS A-grade descriptions.
+- **v0.1.1 (2026-12-15)**: Added MCP tool annotations, Open Plugins `.mcp.json`, `skills/initarch/SKILL.md`, Glama metadata, CI, CodeQL, and Dependabot.
+- **v0.1.0 (2026-12-15)**: Initial public zero-key thin MCP client with client-side secret guard.
 
 ## License
 
